@@ -1,17 +1,17 @@
 :root {
-  --navy: #0b1e47;
-  --navy-light: #132f6b;
-  --green: #15803d;
-  --green-soft: #dcfce7;
+  --navy: #343638;
+  --navy-light: #45484a;
+  --green: #99c84a;
+  --green-soft: #eff6df;
   --amber: #d97706;
   --amber-soft: #fef3c7;
   --red: #dc2626;
   --red-soft: #fee2e2;
-  --bg: #f1f5f9;
+  --bg: #f5f6f3;
   --card: #ffffff;
-  --text: #0f172a;
-  --muted: #64748b;
-  --border: #e2e8f0;
+  --text: #292b2c;
+  --muted: #707477;
+  --border: #e3e6df;
 }
 
 * {
@@ -55,16 +55,16 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: linear-gradient(135deg, var(--navy), var(--navy-light));
+  background: #ffffff;
 }
 
 .auth-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 440px;
   background: var(--card);
   padding: 28px;
-  border-radius: 18px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+  border-radius: 18px;\n  border: 1px solid var(--border);
+  box-shadow: 0 18px 48px rgba(35, 42, 30, 0.10);
 }
 
 .brand-mark {
@@ -95,7 +95,7 @@ body {
 }
 
 .topbar .eyebrow {
-  color: #93c5fd;
+  color: #c5e58d;
 }
 
 h1 {
@@ -150,8 +150,8 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid #93c5fd;
-  border-color: var(--navy-light);
+  outline: 2px solid #c9e49a;
+  border-color: var(--green);
 }
 
 button {
@@ -254,7 +254,7 @@ button:disabled {
 
 .user-label {
   font-size: 12px;
-  color: #e2e8f0;
+  color: #555b5d;
 }
 
 .admin-chip {
@@ -350,7 +350,7 @@ button:disabled {
 }
 
 .fleet-hero {
-  background: linear-gradient(135deg, var(--navy), var(--navy-light));
+  background: linear-gradient(125deg, #343638 0%, #4a4d4f 72%, #657a3f 100%);
   color: #fff;
   border-radius: 16px;
   padding: 20px 24px;
