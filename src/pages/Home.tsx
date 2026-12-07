@@ -1,3 +1,4 @@
+import React from "react";
 import {useEffect,useState} from "react";
 import {supabase} from "../src/supabase";
 import {Activity,CalendarDays,CarFront,Wrench,TriangleAlert,ShieldCheck,LogOut,ClipboardCheck,RefreshCw,Users,CheckCircle2} from "lucide-react";
