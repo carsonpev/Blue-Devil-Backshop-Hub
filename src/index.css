@@ -63,7 +63,8 @@ body {
   max-width: 440px;
   background: var(--card);
   padding: 28px;
-  border-radius: 18px;\n  border: 1px solid var(--border);
+  border-radius: 18px;
+  border: 1px solid var(--border);
   box-shadow: 0 18px 48px rgba(35, 42, 30, 0.10);
 }
 
