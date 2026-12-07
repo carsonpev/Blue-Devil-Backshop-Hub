@@ -1,128 +1,58 @@
-import { useEffect, useMemo, useState } from "react";
-import { supabase } from "../src/supabase";
-import { Activity, CalendarDays, CarFront, Gauge, Wrench, TriangleAlert, ShieldCheck, LogOut, ClipboardCheck, FileText, CheckCircle2, Plus, RefreshCw, Users, Search, Lock, Trash2 } from "lucide-react";
-
-type User = { id:string; email?:string; user_metadata?:{display_name?:string} };
-type Row = Record<string, any>;
-const TABS = [
- ["dashboard","Dashboard",Activity],["fleet","Fleet count",CarFront],["maintenance","Maintenance",Wrench],
- ["events","Events",CalendarDays],["reports","Cart reports",Gauge],["issues","Staff issues",TriangleAlert],["daily","Daily checklists",ClipboardCheck],
- ["quiet","When it’s not busy",FileText],["signoff","Staff sign-off",ShieldCheck]
-] as const;
-const OPEN = [
- ["clock_in","Clock in"],["radio_keys","Get radio and keys"],["gates_lights","Unlock the gates and turn on the lights"],
- ["garbage_check","Check that the garbage has been taken out"],["cart_walk","Walk through the cart area and identify carts that were not plugged in"],
- ["working_chargers","Put unplugged carts on a working charger"],["pull_carts","Pull all carts needed for the day"],
- ["podiums_up","Bring up the podiums"],["range_baskets","Pick up driving range baskets every 30 minutes throughout the shift"],
- ["empty_robbie","Empty Robbie"],["wash_balls","Wash the golf balls"]
-] as const;
-const CLOSE = [
- ["handover","Talk with opening staff during shift changeover"],["clean_carts","Clean golf carts"],["restock","Restock supplies"],
- ["range_baskets","Pick up driving range baskets every 30 minutes throughout the shift"],["podiums_down","Bring down the podiums"],
- ["garbage_out","Take out the garbage"],["empty_robbie","Empty Robbie"],["wash_balls","Wash the golf balls"],
- ["plug_carts","Plug in all golf carts and make sure they are connected to working chargers"]
-] as const;
-const QUIET = [
- ["rental_clubs","Clean rental golf clubs"],["washbay","Clean the washbay"],["lost_found","Organize lost and found"],
- ["cart_barn","Organize the cart barn"],["range_mats","Sweep range mats"],["property_garbage","Pick up garbage around the property"],
- ["supplies","Restock supplies"],["chargers","Check golf cart chargers and cords"],["blacktop","Sweep or blow off the blacktop"],
- ["staff_areas","Tidy up staff areas"],["seed_sand","Fill seed and sand bottles"],["rickshaws","Check for broken rickshaws"]
-] as const;
-const QUIET_DOC = QUIET.map(x=>x[1]);
-const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
-const errText = (e:any) => e?.message || "Something went wrong. Please try again.";
-
+import {useEffect,useState} from "react";
+import {supabase} from "../src/supabase";
+import {Activity,CalendarDays,CarFront,Wrench,TriangleAlert,ShieldCheck,LogOut,ClipboardCheck,RefreshCw,Users,CheckCircle2} from "lucide-react";
+type R=Record<string,any>; type Course={id:string;name:string;slug:string};
+const T=[["dashboard","Dashboard",Activity],["fleet","Fleet",CarFront],["maintenance","Maintenance",Wrench],["events","Events",CalendarDays],["issues","Issues",TriangleAlert],["checklists","Checklists",ClipboardCheck],["signoff","Shift sign-off",ShieldCheck],["staff","Staff",Users]] as const;
+const OPEN=["Clock in","Get radio and keys","Unlock gates and turn on lights","Check garbage","Walk cart area and identify carts not plugged in","Put unplugged carts on working chargers","Pull carts needed for the day","Bring up podiums","Pick up driving range baskets every 30 minutes","Empty Robbie","Wash golf balls"];
+const CLOSE=["Talk with opening staff at changeover","Clean golf carts","Restock supplies","Pick up driving range baskets every 30 minutes","Bring down podiums","Take out garbage","Empty Robbie","Wash golf balls","Plug in all carts and confirm working chargers"];
+const QUIET=["Clean rental golf clubs","Clean washbay","Organize lost and found","Organize cart barn","Sweep range mats","Pick up property garbage","Restock supplies","Check chargers and cords","Sweep or blow off blacktop","Tidy staff areas","Fill seed and sand bottles","Check broken rickshaws"];
+const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const LOGOS:Record<string,string>={"blue-devil":"Blue Devil Golf Club","serenity":"Serenity Golf Club","heatherglen":"HeatherGlen","glen-eagles":"GlenEagles"};
 export default function Home(){
- const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Row|null>(null),[loading,setLoading]=useState(true);
- const [tab,setTab]=useState<string>("dashboard"),[authMode,setAuthMode]=useState<"login"|"signup">("login");
- const [email,setEmail]=useState(""),[password,setPassword]=useState(""),[displayName,setDisplayName]=useState("");
- const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
- const [date,setDate]=useState(today()),[shift,setShift]=useState<"opening"|"closing">("opening");
- const [carts,setCarts]=useState<Row[]>([]),[events,setEvents]=useState<Row[]>([]),[issues,setIssues]=useState<Row[]>([]);
- const [tasks,setTasks]=useState<Row[]>([]),[logs,setLogs]=useState<Row[]>([]),[profiles,setProfiles]=useState<Row[]>([]);
- const [completions,setCompletions]=useState<Row[]>([]),[signoffs,setSignoffs]=useState<Row[]>([]),[signing,setSigning]=useState<string>("");
- const [filter,setFilter]=useState(""),[eventName,setEventName]=useState(""),[eventType,setEventType]=useState("Tournament"),[eventDate,setEventDate]=useState(today()),[participants,setParticipants]=useState("0"),[extraBins,setExtraBins]=useState("0");
- const [issueTarget,setIssueTarget]=useState<"cart"|"charger">("cart"),[issueCart,setIssueCart]=useState("1"),[issueCharger,setIssueCharger]=useState("1"),[issueCategory,setIssueCategory]=useState("Battery / Electrical"),[issuePriority,setIssuePriority]=useState("Normal"),[issueDescription,setIssueDescription]=useState("");
- const [taskId,setTaskId]=useState(""),[selectedCarts,setSelectedCarts]=useState<number[]>([]);
-
- const loadData=async()=>{
-  if(!user)return;
-  const results=await Promise.all([
-   supabase.from("carts").select("*").order("cart_number"),
-   supabase.from("events").select("*").order("event_date"),
-   supabase.from("issues").select("*").order("created_at",{ascending:false}),
-   supabase.from("maintenance_tasks").select("*").order("name"),
-   supabase.from("maintenance_logs").select("*").order("completed_at",{ascending:false}).limit(500),
-   supabase.from("profiles").select("*").order("display_name"),
-   supabase.from("daily_checklist_completions").select("*").eq("work_date",date),
-   supabase.from("shift_signoffs").select("*").eq("work_date",date)
-  ]);
-  const [a,b,c,d,e,f,g,h]=results;
-  const failure=results.find(x=>x.error);
-  if(failure?.error){setNotice("Data loading issue: "+failure.error.message);return;}
-  setCarts(a.data||[]);setEvents(b.data||[]);setIssues(c.data||[]);setTasks(d.data||[]);setLogs(e.data||[]);setProfiles(f.data||[]);setCompletions(g.data||[]);setSignoffs(h.data||[]);
-  if(!taskId && d.data?.length)setTaskId(d.data[0].id);
- };
- useEffect(()=>{
-  let alive=true;
-  supabase.auth.getSession().then(({data})=>{if(!alive)return;setUser(data.session?.user as User||null);setLoading(false);});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{setUser(session?.user as User||null);setLoading(false);});
-  return()=>{alive=false;subscription.unsubscribe();};
- },[]);
- useEffect(()=>{if(user){supabase.from("profiles").select("*").eq("id",user.id).maybeSingle().then(({data})=>setProfile(data));}},[user]);
- useEffect(()=>{if(user){loadData();}},[user,date]);
- const refresh=async()=>{setNotice("");await loadData();};
- const auth=async(e:any)=>{e.preventDefault();setBusy(true);setNotice("");
-  try{
-   if(authMode==="login"){const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;}
-   else {const {data,error}=await supabase.auth.signUp({email,password,options:{data:{display_name:displayName}}});if(error)throw error;setNotice(data.session?"Account created.":"Account created. Check your email to confirm it, then sign in.");}
-  }catch(e){setNotice(errText(e));}finally{setBusy(false);}
- };
- const signOut=async()=>{await supabase.auth.signOut();setProfile(null);setNotice("");};
- const doTask=async(shiftKey:string,listKey:string,key:string,checked:boolean)=>{
-  if(!user)return;setNotice("");
-  if(checked){const {error}=await supabase.from("daily_checklist_completions").insert({work_date:date,shift:shiftKey,checklist_key:listKey,task_key:key,completed_by:user.id});if(error){setNotice(error.message);return;}}
-  else {const {error}=await supabase.from("daily_checklist_completions").delete().eq("work_date",date).eq("shift",shiftKey).eq("checklist_key",listKey).eq("task_key",key);if(error){setNotice(error.message);return;}}
-  await refresh();
- };
- const complete=(s:string,k:string,key:string)=>completions.some(x=>x.shift===s&&x.checklist_key===k&&x.task_key===key);
- const signSlot=async(s:"opening"|"closing",slot:number)=>{
-  if(!user)return;
-  const key=s+":"+slot;
-  if(signing)return;
-  setSigning(key);setNotice("");
-  const name=profile?.display_name||user.user_metadata?.display_name||user.email||"Staff";
-  try{
-   const {data,error}=await supabase.from("shift_signoffs")
-    .insert({work_date:date,shift:s,slot,employee_id:user.id,employee_name:name})
-    .select("*").single();
-   if(error)throw error;
-   if(data)setSignoffs(old=>[...old.filter(x=>!(x.shift===s&&x.slot===slot)),data]);
-   setNotice("Shift sign-off saved.");
-  }catch(e:any){
-   setNotice(errText(e));
-  }finally{setSigning("");}
- };
- const addEvent=async(e:any)=>{e.preventDefault();const {error}=await supabase.from("events").insert({name:eventName,event_type:eventType,event_date:eventDate,participants:Number(participants),extra_bins:Number(extraBins),created_by:user?.id});if(error)setNotice(error.message);else{setEventName("");setNotice("Event added.");await refresh();}};
- const deleteEvent=async(id:string)=>{if(!confirm("Delete this event?"))return;const {error}=await supabase.from("events").delete().eq("id",id);setNotice(error?error.message:"Event deleted.");await refresh();};
- const updateCart=async(n:number,status:string)=>{const {error}=await supabase.from("carts").update({status,updated_at:new Date().toISOString()}).eq("cart_number",n);if(error){setNotice(error.message);return;}await supabase.from("fleet_history").insert({cart_number:n,old_status:carts.find(c=>c.cart_number===n)?.status||"available",new_status:status,changed_by:user?.id});await refresh();};
- const completeMaintenance=async()=>{if(!taskId||!selectedCarts.length)return;const rows=selectedCarts.map(n=>({cart_number:n,task_id:taskId,completed_by:user?.id,completed_at:date}));const {error}=await supabase.from("maintenance_logs").insert(rows);if(error)setNotice(error.message);else{setSelectedCarts([]);setNotice("Maintenance completion saved.");await refresh();}};
- const addIssue=async(e:any)=>{e.preventDefault();const {error}=await supabase.from("issues").insert({cart_number:issueTarget==="cart"?Number(issueCart):null,charger_number:issueTarget==="charger"?Number(issueCharger):null,category:issueTarget==="charger"?"Charger":issueCategory,priority:issuePriority,description:issueDescription,reported_by_name:profile?.display_name||user?.email,created_by:user?.id});if(error)setNotice(error.message);else{setIssueDescription("");setNotice(issueTarget==="charger"?"Charger issue reported.":"Cart issue reported.");await refresh();}};
- const resolveIssue=async(id:string)=>{const {error}=await supabase.from("issues").update({status:"resolved",resolved_at:new Date().toISOString()}).eq("id",id);setNotice(error?error.message:"Issue marked resolved.");await refresh();};
- const changeRole=async(id:string,role:string)=>{const {error}=await supabase.from("profiles").update({role}).eq("id",id);setNotice(error?error.message:"Staff role updated.");await refresh();};
- const cartCount=carts.filter(c=>c.status!=="maintenance").length,maintenance=carts.filter(c=>c.status==="maintenance").length,down=carts.filter(c=>c.status==="out_of_service").length;
- const title=TABS.find(t=>t[0]===tab)?.[1]||"Dashboard";
- const shiftReady=(s:"opening"|"closing")=>(s==="opening"?OPEN:CLOSE).every(x=>complete(s,s,x[0]));
- const renderChecklist=(list:readonly (readonly [string,string])[],s:string,k:string)=> <section className="card"><div className="split-label"><h2>{k==="opening"?"Opening procedures":k==="closing"?"Closing procedures":k==="quiet"?"When it’s not busy":k==="driving_range"?"Driving Range club cleaner":"Blacktop club cleaner"}</h2><b>{list.filter((x:any)=>complete(s,k,x[0])).length}/{list.length} complete</b></div><div className="progress-line"><div style={{width:(100*list.filter((x:any)=>complete(s,k,x[0])).length/Math.max(list.length,1))+"%"}}/></div>{list.map((x:any)=><label key={x[0]} className="list-row" style={{justifyContent:"flex-start",cursor:"pointer"}}><input type="checkbox" checked={complete(s,k,x[0])} onChange={e=>doTask(s,k,x[0],e.target.checked)} style={{width:18,height:18,accentColor:"#8dbb43"}}/><span style={{textDecoration:complete(s,k,x[0])?"line-through":"none",color:complete(s,k,x[0])?"#78858c":"inherit"}}>{x[1]}</span></label>)}</section>;
-
- if(loading)return <div className="center"><div className="spinner"/></div>;
- if(!user)return <main className="auth-shell"><form className="auth-card stack" onSubmit={auth}><div className="brand-mark">⛳</div><div className="eyebrow">BLUE DEVIL · OUTSIDE SERVICES</div><h1>Outside Services Hub</h1><p className="muted">Sign in to access staff operations, checklists and shift sign-offs.</p>{authMode==="signup"&&<label className="field">Your name<input required value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="First and last name"/></label>}<label className="field">Email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label><label className="field">Password<input required minLength={6} type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></label><button className="primary" disabled={busy}>{busy?"Please wait…":authMode==="login"?"Sign in":"Create account"}</button><button type="button" className="text-button" onClick={()=>{setAuthMode(authMode==="login"?"signup":"login");setNotice("");}}>{authMode==="login"?"Need an account? Create one":"Already have an account? Sign in"}</button>{notice&&<div className="notice">{notice}</div>}<p className="tiny muted">New accounts are created as staff. An administrator can promote approved supervisors.</p></form></main>;
-
- return <main className="app-shell">
-  <header className="topbar"><div className="brand-lockup"><div className="brand-mark small-mark">⛳</div><div><strong>Outside Services Hub</strong><div className="eyebrow">BLUE DEVIL GOLF CLUB</div></div></div><div className="top-actions"><span className="user-label">{profile?.display_name||user.email}</span>{profile?.role==="admin"&&<span className="admin-chip"><ShieldCheck size={13}/> ADMIN</span>}<button className="icon-btn" onClick={signOut}><LogOut size={15}/> Sign out</button></div></header>
-  <nav className="mobile-tabs">{TABS.map(([id,label,Icon])=><button key={id} className={tab===id?"active":""} onClick={()=>setTab(id)}><Icon size={17}/>{label}</button>)}</nav>
-  <div className="layout"><aside className="sidebar">{TABS.map(([id,label,Icon])=><button key={id} className={tab===id?"active":""} onClick={()=>setTab(id)}><Icon size={17}/>{label}</button>)}{profile?.role==="admin"&&<div className="tiny muted" style={{padding:12}}>Administrator access</div>}</aside>
-  <section className="content"><div className="page-heading"><div><div className="eyebrow">BLUE DEVIL · OUTSIDE SERVICES</div><h1>{title}</h1><p className="muted">Daily operations · {date}</p></div><div className="flex gap-2 items-center"><input aria-label="Work date" type="date" value={date} onChange={e=>setDate(e.target.value)} className="search" style={{width:145,margin:0}}/><button className="secondary compact" onClick={refresh}><RefreshCw size={14}/> Refresh</button></div></div>
-  {notice&&<div className="notice dismiss" onClick={()=>setNotice("")}>{notice} <span>×</span></div>}
-  {tab==="dashboard"&&<div className="stack"><div className="fleet-hero"><div><span>GOLF CART FLEET</span><h2>{carts.length} <small>total carts</small></h2><p>Live fleet overview</p></div><CarFront size={58}/></div><div className="stats-grid"><div className="stat"><div className="stat-label">Cart count</div><strong>{cartCount}</strong><small>Only carts in maintenance are excluded</small></div><div className="stat"><div className="stat-label">In maintenance</div><strong>{maintenance}</strong></div><div className="stat"><div className="stat-label">Out of service</div><strong>{down}</strong></div><div className="stat"><div className="stat-label">Open issues</div><strong>{issues.filter(x=>x.status==="open").length}</strong></div></div><div className="two-col"><section className="card"><h2>Today's shift sign-offs</h2>{(["opening","closing"] as const).map(s=><div className="list-row" key={s}><div><b>{s==="opening"?"Opening":"Closing"} shift</b><small>{signoffs.filter(x=>x.shift===s).length}/2 employees signed</small></div><span className={"tag "+(signoffs.filter(x=>x.shift===s).length===2?"green":"amber")}>{signoffs.filter(x=>x.shift===s).length===2?"Complete":"Pending"}</span></div>)}</section><section className="card"><h2>Upcoming events</h2>{events.filter(x=>x.event_date>=date).slice(0,4).map(x=><div className="list-row" key={x.id}><div><b>{x.name}</b><small>{x.event_date} · {x.participants} participants</small></div><CalendarDays size={17}/></div>)}{!events.some(x=>x.event_date>=date)&&<p className="empty">No upcoming events scheduled.</p>}</section></div><section className="card"><h2>Recent cart issues</h2>{issues.filter(x=>x.status==="open").slice(0,5).map(x=><div className="list-row" key={x.id}><div><b>{x.charger_number?`Charger ${x.charger_number}`:`Cart ${x.cart_number}`} · {x.category}</b><small>{x.description}</small></div><span className={"tag "+(x.priority==="Urgent"?"red":x.priority==="High"?"amber":"green")}>{x.priority}</span></div>)}{!issues.some(x=>x.status==="open")&&<p className="empty">No open cart issues.</p>}</section></div>}
-  {tab==="fleet"&&<section className="card"><h2>Fleet status · carts 1–83</h2><p className="tiny muted">Choose a cart to change its current status.</p><input className="search" placeholder="Search cart number…" value={filter} onChange={e=>setFilter(e.target.value)}/><div className="cart-grid">{carts.filter(c=>String(c.cart_number).includes(filter)).map(c=><div key={c.cart_number} className={"cart-tile "+(c.status==="out_of_service"?"out_of_service":c.status)} style={{display:"flex",flexDirection:"column",gap:5,alignItems:"center"}}><b>{c.cart_number}</b><select aria-label={"Cart "+c.cart_
+ const [user,U]=useState<any>(null),[profile,P]=useState<R|null>(null),[courses,C]=useState<Course[]>([]),[course,S]=useState<Course|null>(null),[loading,L]=useState(true),[notice,N]=useState(""),[busy,B]=useState(false);
+ const [email,E]=useState(""),[password,W]=useState(""),[name,Name]=useState(""),[signup,Signup]=useState(false);
+ const [tab,Tab]=useState("dashboard"),[date,D]=useState(today()),[carts,Carts]=useState<R[]>([]),[tasks,Tasks]=useState<R[]>([]),[logs,Logs]=useState<R[]>([]),[events,Events]=useState<R[]>([]),[issues,Issues]=useState<R[]>([]),[checks,Checks]=useState<R[]>([]),[signoffs,Signoffs]=useState<R[]>([]),[staff,Staff]=useState<R[]>([]);
+ const [filter,F]=useState(""),[eventName,EN]=useState(""),[eventDate,ED]=useState(today()),[eventType,ET]=useState("Tournament"),[participants,Part]=useState("0"),[bins,Bins]=useState("0");
+ const [target,Target]=useState("cart"),[number,Number]=useState("1"),[description,Desc]=useState(""),[priority,Priority]=useState("Normal"),[taskId,TaskId]=useState(""),[selected,Selected]=useState<number[]>([]);
+ const admin=profile?.role==="course_admin"||profile?.role==="super_admin",superAdmin=profile?.role==="super_admin";
+ useEffect(()=>{let ok=true;supabase.auth.getSession().then(({data})=>{if(ok){U(data.session?.user||null);L(false)}});const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{U(s?.user||null);P(null);S(null);L(false)});return()=>{ok=false;subscription.unsubscribe()}},[]);
+ useEffect(()=>{if(!user)return;(async()=>{const [{data:p,error:pe},{data:c,error:ce}]=await Promise.all([supabase.from("profiles").select("*").eq("id",user.id).maybeSingle(),supabase.from("courses").select("*").order("name")]);if(pe||ce){N((pe||ce).message);return}P(p);C(c||[]);if(p?.course_id){const assigned=(c||[]).find((x:Course)=>x.id===p.course_id);if(assigned)S(assigned)}})()},[user]);
+ const refresh=async()=>{if(!course||!user)return;const id=course.id;const q=await Promise.all([
+ supabase.from("carts").select("*").eq("course_id",id).order("cart_number"),
+ supabase.from("maintenance_tasks").select("*").eq("course_id",id).order("name"),
+ supabase.from("maintenance_logs").select("*").eq("course_id",id).order("completed_at",{ascending:false}).limit(300),
+ supabase.from("events").select("*").eq("course_id",id).order("event_date"),
+ supabase.from("issues").select("*").eq("course_id",id).order("created_at",{ascending:false}),
+ supabase.from("daily_checklist_completions").select("*").eq("course_id",id).eq("work_date",date),
+ supabase.from("shift_signoffs").select("*").eq("course_id",id).eq("work_date",date),
+ supabase.from("profiles").select("*").eq("course_id",id).order("display_name")]);
+ const err=q.find(x=>x.error)?.error;if(err){N(err.message);return}Carts(q[0].data||[]);Tasks(q[1].data||[]);Logs(q[2].data||[]);Events(q[3].data||[]);Issues(q[4].data||[]);Checks(q[5].data||[]);Signoffs(q[6].data||[]);Staff(q[7].data||[]);if(!taskId&&q[1].data?.length)TaskId(q[1].data[0].id)};
+ useEffect(()=>{if(course)refresh()},[course,date,user]);
+ const auth=async(e:any)=>{e.preventDefault();B(true);N("");try{if(signup){const {error}=await supabase.auth.signUp({email,password,options:{data:{display_name:name}}});if(error)throw error;N("Account created. Contact a course administrator to assign your course.");}else{const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error}}catch(e:any){N(e.message)}finally{B(false)}};
+ const signOut=async()=>{await supabase.auth.signOut();S(null);P(null)};
+ const saveCart=async(n:number,status:string)=>{const old=carts.find(x=>x.cart_number===n)?.status;const {error}=await supabase.from("carts").update({status,updated_at:new Date().toISOString()}).eq("course_id",course!.id).eq("cart_number",n);if(error){N(error.message);return}await supabase.from("fleet_history").insert({course_id:course!.id,cart_number:n,old_status:old||"available",new_status:status,changed_by:user.id});refresh()};
+ const addEvent=async(e:any)=>{e.preventDefault();const {error}=await supabase.from("events").insert({course_id:course!.id,name:eventName,event_type:eventType,event_date:eventDate,participants:Number(participants),extra_bins:Number(bins),created_by:user.id});if(error)N(error.message);else{EN("");N("Event saved.");refresh()}};
+ const addIssue=async(e:any)=>{e.preventDefault();const {error}=await supabase.from("issues").insert({course_id:course!.id,cart_number:target==="cart"?Number(number):null,charger_number:target==="charger"?Number(number):null,category:target==="charger"?"Charger":"General",priority,description,reported_by_name:profile?.display_name||user.email,created_by:user.id});if(error)N(error.message);else{Desc("");N("Issue reported.");refresh()}};
+ const resolve=async(id:string)=>{const {error}=await supabase.from("issues").update({status:"resolved",resolved_at:new Date().toISOString()}).eq("course_id",course!.id).eq("id",id);N(error?.message||"Issue resolved.");refresh()};
+ const maintenance=async()=>{const rows=selected.map(n=>({course_id:course!.id,cart_number:n,task_id:taskId,completed_by:user.id,completed_at:date}));const {error}=await supabase.from("maintenance_logs").insert(rows);if(error)N(error.message);else{Selected([]);N("Maintenance saved.");refresh()}};
+ const completed=(s:string,k:string)=>checks.some(x=>x.shift===s&&x.task_key===k);
+ const check=async(s:string,k:string,on:boolean)=>{const base={course_id:course!.id,work_date:date,shift:s,checklist_key:s,task_key:k,completed_by:user.id};const {error}=on?await supabase.from("daily_checklist_completions").insert(base):await supabase.from("daily_checklist_completions").delete().eq("course_id",course!.id).eq("work_date",date).eq("shift",s).eq("checklist_key",s).eq("task_key",k);if(error)N(error.message);else refresh()};
+ const sign=async(s:string,slot:number)=>{const {error}=await supabase.from("shift_signoffs").insert({course_id:course!.id,work_date:date,shift:s,slot,employee_id:user.id,employee_name:profile?.display_name||user.email});N(error?.message||"Shift sign-off saved.");refresh()};
+ if(loading)return <div className="center">Loading…</div>;
+ if(!user)return <main className="auth-shell"><form className="auth-card stack" onSubmit={auth}><div className="eyebrow">PLAY GOLF CALGARY</div><h1>Backshop Operations</h1><p className="muted">Sign in to your course workspace.</p>{signup&&<label className="field">Name<input required value={name} onChange={e=>Name(e.target.value)}/></label>}<label className="field">Email<input type="email" required value={email} onChange={e=>E(e.target.value)}/></label><label className="field">Password<input type="password" minLength={6} required value={password} onChange={e=>W(e.target.value)}/></label><button className="primary" disabled={busy}>{busy?"Please wait…":signup?"Create account":"Sign in"}</button><button type="button" className="text-button" onClick={()=>Signup(!signup)}>{signup?"Back to sign in":"Create account"}</button>{notice&&<div className="notice">{notice}</div>}</form></main>;
+ if(!profile||profile.role==="pending"||(!profile.course_id&&!superAdmin))return <main className="auth-shell"><section className="auth-card"><h1>Course access pending</h1><p>Your account needs a course assignment from a Play Golf Calgary administrator.</p>{notice&&<div className="notice">{notice}</div>}<button className="secondary" onClick={signOut}>Sign out</button></section></main>;
+ if(!course)return <main className="auth-shell"><section className="auth-card stack"><div className="eyebrow">PLAY GOLF CALGARY</div><h1>Select a course</h1>{courses.map(c=><button key={c.id} className="course-choice" onClick={()=>{S(c);Tab("dashboard")}}><b>{c.name}</b><span>Open workspace →</span></button>)}<button className="text-button" onClick={signOut}>Sign out</button></section></main>;
+ const tabTitle=T.find(x=>x[0]===tab)?.[1]||"Dashboard",cartCount=carts.filter(c=>c.status!=="maintenance").length;
+ const checklist=(s:string,items:string[])=> <section className="card"><h2>{s==="opening"?"Opening procedures":s==="closing"?"Closing procedures":"When it’s not busy"}</h2>{items.map(k=><label className="list-row" key={k}><span><input type="checkbox" checked={completed(s,k)} onChange={e=>check(s,k,e.target.checked)}/> {k}</span></label>)}</section>;
+ return <main className="app-shell"><header className="topbar"><div className="brand-lockup"><div><strong>Backshop Operations</strong><div className="eyebrow">PLAY GOLF CALGARY · {course.name.toUpperCase()}</div></div></div><div className="top-actions"><span>{profile.display_name||user.email}</span>{superAdmin&&<button className="icon-btn" onClick={()=>S(null)}>Switch course</button>}<button className="icon-btn" onClick={signOut}><LogOut size={15}/> Sign out</button></div></header>
+ <nav className="mobile-tabs">{T.filter(x=>x[0]!=="staff"||admin).map(([id,label,Icon])=><button key={id} className={tab===id?"active":""} onClick={()=>Tab(id)}><Icon size={16}/>{label}</button>)}</nav><div className="layout"><aside className="sidebar">{T.filter(x=>x[0]!=="staff"||admin).map(([id,label,Icon])=><button key={id} className={tab===id?"active":""} onClick={()=>Tab(id)}><Icon size={17}/>{label}</button>)}</aside><section className="content"><div className="page-heading"><div><div className="eyebrow">{course.name.toUpperCase()}</div><h1>{tabTitle}</h1><p className="muted">{date} · Course operations</p></div><div className="flex gap-2 items-center"><input className="search" type="date" value={date} onChange={e=>D(e.target.value)} style={{width:145}}/><button className="secondary compact" onClick={refresh}><RefreshCw size={14}/> Refresh</button></div></div>{notice&&<div className="notice">{notice}</div>}
+ {tab==="dashboard"&&<div className="stack"><div className="fleet-hero"><div><span>GOLF CART FLEET</span><h2>{carts.length} <small>total carts</small></h2><p>{course.name} live fleet overview</p></div><CarFront size={52}/></div><div className="stats-grid"><div className="stat"><div className="stat-label">Cart count</div><strong>{cartCount}</strong><small>Excludes carts in maintenance</small></div><div className="stat"><div className="stat-label">Maintenance</div><strong>{carts.filter(x=>x.status==="maintenance").length}</strong></div><div className="stat"><div className="stat-label">Out of service</div><strong>{carts.filter(x=>x.status==="out_of_service").length}</strong></div><div className="stat"><div className="stat-label">Open issues</div><strong>{issues.filter(x=>x.status==="open").length}</strong></div></div><section className="card"><h2>Upcoming events</h2>{events.filter(x=>x.event_date>=date).map(x=><div className="list-row" key={x.id}><b>{x.name}</b><span>{x.event_date} · {x.extra_bins} range bins</span></div>)}</section></div>}
+ {tab==="fleet"&&<section className="card"><h2>Fleet status · {carts.length} carts</h2><input className="search" placeholder="Search cart number" value={filter} onChange={e=>F(e.target.value)}/><div className="cart-grid">{carts.filter(c=>String(c.cart_number).includes(filter)).map(c=><div className={"cart-tile "+c.status} key={c.cart_number}><b>{c.cart_number}</b><select value={c.status} onChange={e=>saveCart(c.cart_number,e.target.value)}><option value="available">Available</option><option value="maintenance">Maintenance</option><option value="out_of_service">Out of service</option></select></div>)}</div></section>}
+ {tab==="maintenance"&&<div className="stack"><section className="card"><h2>Record maintenance</h2><select value={taskId} onChange={e=>TaskId(e.target.value)}>{tasks.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select><p>Select carts completed</p><div className="cart-grid">{carts.map(c=><label className="cart-tile" key={c.cart_number}><input type="checkbox" checked={selected.includes(c.cart_number)} onChange={e=>Selected(a=>e.target.checked?[...a,c.cart_number]:a.filter(n=>n!==c.cart_number))}/>{c.cart_number}</label>)}</div><button className="primary" disabled={!taskId||!selected.length} onClick={maintenance}>Save maintenance</button></section><section className="card"><h2>Recent maintenance</h2>{logs.slice(0,20).map(l=><div className="list-row" key={l.id}>Cart {l.cart_number} · {tasks.find(t=>t.id===l.task_id)?.name||"Task"} <span>{l.completed_at}</span></div>)}</section></div>}
+ {tab==="events"&&<div className="stack"><form className="card stack" onSubmit={addEvent}><h2>Add event</h2><input required placeholder="Event name" value={eventName} onChange={e=>EN(e.target.value)}/><select value={eventType} onChange={e=>ET(e.target.value)}><option>Tournament</option><option>Junior lessons</option><option>League</option><option>Other</option></select><input type="date" value={eventDate} onChange={e=>ED(e.target.value)}/><input type="number" min="0" value={participants} onChange={e=>Part(e.target.value)} placeholder="Participants"/><input type="number" min="0" value={bins} onChange={e=>Bins(e.target.value)} placeholder="Extra range bins"/><button className="primary">Save event</button></form><section className="card"><h2>Scheduled events</h2>{events.map(e=><div className="list-row" key={e.id}><b>{e.name}</b><span>{e.event_date} · {e.event_type} · {e.extra_bins} bins</span></div>)}</section></div>}
+ {tab==="issues"&&<div className="stack"><form className="card stack" onSubmit={addIssue}><h2>Report an issue</h2><select value={target} onChange={e=>Target(e.target.value)}><option value="cart">Cart</option><option value="charger">Charger</option></select><input type="number" min="1" max={target==="charger"?75:83} value={number} onChange={e=>Number(e.target.value)}/><select value={priority} onChange={e=>Priority(e.target.value)}><option>Normal</option><option>High</option><option>Urgent</option></select><textarea required placeholder="Describe the issue" value={description} onChange={e=>Desc(e.target.value)}/><button className="primary">Submit report</button></form><section className="card"><h2>Reported issues</h2>{issues.map(i=><div className="list-row" key={i.id}><div><b>{i.charger_number?"Charger "+i.charger_number:"Cart "+i.cart_number} · {i.category}</b><small>{i.description} · {i.priority}</small></div>{i.status==="open"&&<button className="secondary compact" onClick={()=>resolve(i.id)}>Resolve</button>}</div>)}</section></div>}
+ {tab==="checklists"&&<div className="stack">{checklist("opening",OPEN)}{checklist("closing",CLOSE)}{checklist("quiet",QUIET)}</div>}
+ {tab==="signoff"&&<section className="card"><h2>Shift sign-off · {date}</h2>{["opening","closing"].map(s=><div className="stack" key={s}><h3>{s==="opening"?"Opening shift":"Closing shift"}</h3>{[1,2].map(slot=>{const row=signoffs.find(x=>x.shift===s&&x.slot===slot);return <div className="list-row" key={slot}><span>{row?row.employee_name:"Staff sign-off "+slot}</span>{row?<span><CheckCircle2/> Signed</span>:<button className="primary compact" onClick={()=>sign(s,slot)}>Sign off</button>}</div>})}</div>)}</section>}
+ {tab==="staff"&&<section className="card"><h2>Course staff</h2>{staff.map(p=><div className="list-row" key={p.id}><b>{p.display_name||"Staff"}</b><span>{p.role}</span></div>)}</section>}
+ <footer>Play Golf Calgary · {course.name} · Backshop Operations</footer></section></div></main>;
+}
